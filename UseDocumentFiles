@@ -8,6 +8,7 @@ export type ServerFile = {
 };
 
 export type LocalFile = {
+  id: number;
   file: File;
   status: "uploading" | "error";
 };
@@ -16,168 +17,168 @@ type Options = {
   initialFiles: ServerFile[];
   onUpload: (file: File) => Promise<string>;
   onDelete: (fileId: string) => Promise<void>;
-  onLocalFilesChange?: (hasFiles: boolean) => void;
+  onSelectionChange?: (hasFiles: boolean) => void;
 };
 
-export const useDocumentFiles = ({
+export function useDocumentFiles({
   initialFiles,
   onUpload,
   onDelete,
-  onLocalFilesChange,
-}: Options) => {
+  onSelectionChange,
+}: Options) {
   const [serverFiles, setServerFiles] = useState(initialFiles);
   const [localFiles, setLocalFiles] = useState<LocalFile[]>([]);
   const [error, setError] = useState<string | null>(null);
 
-  // Latest selected files, accessible inside async callbacks.
-  const selectedRef = useRef<File[]>([]);
+  const nextId = useRef(0);
 
-  // Prevent concurrent requests for the same file.
-  const uploadingRef = useRef(new Set<File>());
-  const deletingRef = useRef(new Set<string>());
+  // File -> ID of its currently active selection.
+  const selected = useRef(new Map<File, number>());
+
+  const uploading = useRef(new Set<number>());
+  const deleting = useRef(new Set<string>());
+
+  const notifySelection = (wasSelected: boolean) => {
+    const isSelected = selected.current.size > 0;
+
+    if (wasSelected !== isSelected) {
+      onSelectionChange?.(isSelected);
+    }
+  };
 
   const addServerFile = (file: ServerFile) => {
     setServerFiles((previous) =>
-      previous.some((f) => f.fileId === file.fileId)
+      previous.some((item) => item.fileId === file.fileId)
         ? previous
         : [...previous, file]
     );
   };
 
-  const updateSelection = (files: File[]): File[] => {
-    const added = files.filter(
-      (file) => !selectedRef.current.includes(file)
-    );
+  const upload = async (entry: LocalFile): Promise<void> => {
+    if (uploading.current.has(entry.id)) return;
 
-    selectedRef.current = files;
-
-    setLocalFiles((previous) =>
-      files.map(
-        (file) =>
-          previous.find((item) => item.file === file) ?? {
-            file,
-            status: "uploading",
-          }
-      )
-    );
-
-    onLocalFilesChange?.(files.length > 0);
-
-    return added;
-  };
-
-  const upload = async (file: File): Promise<void> => {
-    if (uploadingRef.current.has(file)) return;
-
-    uploadingRef.current.add(file);
+    uploading.current.add(entry.id);
 
     setLocalFiles((previous) =>
       previous.map((item) =>
-        item.file === file
+        item.id === entry.id
           ? { ...item, status: "uploading" }
           : item
       )
     );
 
     try {
-      let fileId: string;
+      const fileId = await onUpload(entry.file);
 
-      try {
-        fileId = await onUpload(file);
-      } catch {
-        // Keep failed files available for retry.
-        if (selectedRef.current.includes(file)) {
-          setLocalFiles((previous) =>
-            previous.map((item) =>
-              item.file === file
-                ? { ...item, status: "error" }
-                : item
-            )
-          );
+      const serverFile: ServerFile = {
+        fileId,
+        label: entry.file.name,
+        size: entry.file.size,
+      };
+
+      // Is this exact upload attempt still selected?
+      if (selected.current.get(entry.file) !== entry.id) {
+        // It was removed during upload.
+        try {
+          await onDelete(fileId);
+        } catch {
+          addServerFile(serverFile);
+          setError(`Could not delete ${entry.file.name}`);
         }
         return;
       }
 
-      const serverFile: ServerFile = {
-        fileId,
-        label: file.name,
-        size: file.size,
-      };
+      const wasSelected = selected.current.size > 0;
 
-      if (selectedRef.current.includes(file)) {
-        // Upload completed successfully.
-        addServerFile(serverFile);
+      selected.current.delete(entry.file);
+      addServerFile(serverFile);
 
-        updateSelection(
-          selectedRef.current.filter((f) => f !== file)
+      setLocalFiles((previous) =>
+        previous.filter((item) => item.id !== entry.id)
+      );
+
+      notifySelection(wasSelected);
+    } catch {
+      // Keep the selection and enable Retry.
+      if (selected.current.get(entry.file) === entry.id) {
+        setLocalFiles((previous) =>
+          previous.map((item) =>
+            item.id === entry.id
+              ? { ...item, status: "error" }
+              : item
+          )
         );
-      } else {
-        // File was removed while its upload was in progress.
-        try {
-          await onDelete(fileId);
-        } catch {
-          // Cleanup failed; retain the server file for deletion.
-          addServerFile(serverFile);
-          setError(`Could not delete ${file.name}`);
-        }
       }
     } finally {
-      uploadingRef.current.delete(file);
+      uploading.current.delete(entry.id);
     }
   };
 
   const handleFileChange = (files: File[]) => {
-    const added = updateSelection(files);
+    const wasSelected = selected.current.size > 0;
+    const nextFiles = new Set(files);
 
-    added.forEach((file) => {
-      void upload(file);
+    // Remove selections no longer accepted by Chakra.
+    for (const file of selected.current.keys()) {
+      if (!nextFiles.has(file)) {
+        selected.current.delete(file);
+      }
+    }
+
+    // Create a unique ID for each new selection.
+    const added: LocalFile[] = [];
+
+    for (const file of files) {
+      if (selected.current.has(file)) continue;
+
+      const id = ++nextId.current;
+      selected.current.set(file, id);
+
+      added.push({ id, file, status: "uploading" });
+    }
+
+    setLocalFiles((previous) => [
+      ...previous.filter(
+        (item) =>
+          selected.current.get(item.file) === item.id
+      ),
+      ...added,
+    ]);
+
+    notifySelection(wasSelected);
+
+    added.forEach((entry) => {
+      void upload(entry);
     });
   };
 
   const deleteServerFile = async (
     file: ServerFile
   ): Promise<void> => {
-    if (deletingRef.current.has(file.fileId)) return;
+    if (deleting.current.has(file.fileId)) return;
 
-    deletingRef.current.add(file.fileId);
-    setError(null);
-
-    const index = serverFiles.findIndex(
-      (f) => f.fileId === file.fileId
-    );
+    deleting.current.add(file.fileId);
 
     // Optimistic removal.
     setServerFiles((previous) =>
-      previous.filter((f) => f.fileId !== file.fileId)
+      previous.filter(
+        (item) => item.fileId !== file.fileId
+      )
     );
 
     try {
       await onDelete(file.fileId);
     } catch {
-      // Restore the file after a failed DELETE.
-      setServerFiles((previous) => {
-        if (previous.some((f) => f.fileId === file.fileId)) {
-          return previous;
-        }
-
-        const next = [...previous];
-        const position = Math.max(
-          0,
-          Math.min(index, next.length)
-        );
-
-        next.splice(position, 0, file);
-        return next;
-      });
-
+      // Restore after a failed DELETE.
+      addServerFile(file);
       setError(`Could not delete ${file.label}`);
     } finally {
-      deletingRef.current.delete(file.fileId);
+      deleting.current.delete(file.fileId);
     }
   };
 
   const clearAll = () => {
-    updateSelection([]);
+    handleFileChange([]);
 
     serverFiles.forEach((file) => {
       void deleteServerFile(file);
@@ -194,4 +195,4 @@ export const useDocumentFiles = ({
     deleteServerFile,
     clearAll,
   };
-};
+}
