@@ -1,0 +1,43 @@
+//1
+
+async function fetchUser(id: string) {
+  const response = await fetch(`/api/users/${id}`);
+  const data: any = await response.json();
+
+  return data;
+}
+
+const user = await fetchUser("123");
+console.log(user.email);
+
+//2
+
+function printValue(value: any) {
+  console.log(value.toUpperCase());
+}
+
+//3
+
+function getFirstItem(items: any[]) {
+  return items[0];
+}
+
+const firstNumber = getFirstItem([1, 2, 3]);
+const firstUser = getFirstItem([{ id: "1" }]);
+
+//4
+
+type ApiResponse = {
+  success: boolean;
+  data?: {
+    id: string;
+    name: string;
+  };
+  error?: string;
+};
+
+function handleResponse(response: ApiResponse) {
+  if (response.success) {
+    console.log(response.data?.name);
+  }
+}
