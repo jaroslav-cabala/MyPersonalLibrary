@@ -443,3 +443,105 @@ const Content = ({
     rejected,
   };
 };
+
+                    type DisplayFileItemProps = {
+  entry: DisplayFile;
+  disabled: boolean;
+};
+
+const DisplayFileItem = ({
+  entry,
+  disabled,
+}: DisplayFileItemProps) => {
+  const { t } = useTranslation();
+
+  const { file, status, onRetry } = entry;
+
+  const canRetry =
+    status.type === "error" &&
+    onRetry !== undefined &&
+    status.error.length > 0 &&
+    status.error.every(
+      (error) => uploadErrorConfig[error].retryable,
+    );
+
+  return (
+    <FileUploadItem
+      file={file}
+      className="gap-4 text-[16px] items-center border-none p-0"
+    >
+      <Flex className="h-6 w-6 shrink-0 justify-center items-center">
+        <Image
+          src={
+            status.type === "error"
+              ? "/document-error.svg"
+              : "/document.svg"
+          }
+        />
+      </Flex>
+
+      <Flex
+        direction="column"
+        gap="1"
+        className="min-w-0 flex-1"
+      >
+        <span className="wrap-break-word font-medium">
+          {file.name}
+        </span>
+
+        {status.type === "uploading" && (
+          <Flex gap="2" className="text-xs text-[#666666]">
+            <span className="font-semibold">
+              {formatBytes(file.size)}
+            </span>
+
+            <span className="font-semibold">
+              {t("fileUpload.uploading")}
+            </span>
+          </Flex>
+        )}
+
+        {status.type === "error" && (
+          <Flex direction="column" gap="1">
+            {status.error.map((error) => (
+              <span
+                key={error}
+                role="alert"
+                className="font-semibold text-xs text-[#C91812]"
+              >
+                {t(uploadErrorConfig[error].translationKey)}
+              </span>
+            ))}
+          </Flex>
+        )}
+      </Flex>
+
+      {canRetry && (
+        <Button
+          type="button"
+          variant="unstyled"
+          disabled={disabled}
+          onClick={onRetry}
+          aria-label={`Retry ${file.name}`}
+          className="shrink-0 p-0 border-none ml-auto min-w-auto"
+        >
+          <Image src="/reload.svg" />
+        </Button>
+      )}
+
+      <FileUploadItemDeleteTrigger
+        disabled={disabled}
+        aria-label={`Remove ${file.name}`}
+        className="shrink-0 p-0 border-none ml-auto min-w-auto w-auto self-center"
+      >
+        <Image
+          src={
+            status.type === "error"
+              ? "/cancel-error.svg"
+              : "/cancel.svg"
+          }
+        />
+      </FileUploadItemDeleteTrigger>
+    </FileUploadItem>
+  );
+};
