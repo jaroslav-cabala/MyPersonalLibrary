@@ -432,3 +432,20 @@ const Content = ({
     </Flex>
   );
 };
+
+                    type DisplayFile = {
+  key: string;
+  file: File;
+  type: "accepted" | "rejected";
+} & (
+  | {
+      isUploading: true;
+      isError: false;
+    }
+  | {
+      isUploading: false;
+      isError: true;
+      errors: FileSelectionErrorCode[];
+      onRetry?: () => void;
+    }
+);
