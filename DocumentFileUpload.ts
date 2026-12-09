@@ -138,56 +138,6 @@ export const DocumentFileUpload = ({
   );
 };
 
-const getDisplayFiles = (
-  localFiles: LocalFile[],
-  rejectedFiles: RejectedFile[],
-  onRetry: (entry: LocalFile) => void,
-): DisplayFile[] => {
-  const accepted: DisplayFile[] = localFiles.map(
-    (entry): DisplayFile => {
-      const { id, file, status } = entry;
-
-      const base = {
-        key: `accepted-${id}`,
-        file,
-        type: "accepted" as const,
-      };
-
-      if (status.isError) {
-        return {
-          ...base,
-          isUploading: false,
-          isError: true,
-          errors: [status.error],
-          onRetry:
-            status.error === "unknownError"
-              ? () => onRetry(entry)
-              : undefined,
-        };
-      }
-
-      return {
-        ...base,
-        isUploading: true,
-        isError: false,
-      };
-    },
-  );
-
-  const rejected: DisplayFile[] = rejectedFiles.map(
-    ({ file, errors }, index): DisplayFile => ({
-      key: `rejected-${file.name}-${file.size}-${file.lastModified}-${index}`,
-      file,
-      type: "rejected",
-      isUploading: false,
-      isError: true,
-      errors: [...new Set(errors.map(mapValidationError))],
-    }),
-  );
-
-  return [...accepted, ...rejected];
-};
-
 const Content = ({
   title,
   disabled,
@@ -449,3 +399,47 @@ const Content = ({
       onRetry?: () => void;
     }
 );
+
+
+                  const getDisplayFiles = (
+  localFiles: LocalFile[],
+  rejectedFiles: RejectedFile[],
+  onRetry: (entry: LocalFile) => void,
+) => {
+  const accepted: DisplayFile[] = localFiles.map(
+    (entry): DisplayFile => ({
+      key: `accepted-${entry.id}`,
+      file: entry.file,
+
+      status:
+        entry.status.type === "error"
+          ? {
+              type: "error",
+              error: [entry.status.error],
+            }
+          : entry.status,
+
+      ...(entry.status.type === "error" && {
+        onRetry: () => onRetry(entry),
+      }),
+    }),
+  );
+
+  const rejected: DisplayFile[] = rejectedFiles.map(
+    ({ file, errors }, index): DisplayFile => ({
+      key: `rejected-${file.name}-${file.size}-${file.lastModified}-${index}`,
+      file,
+      status: {
+        type: "error",
+        error: errors.length
+          ? [...new Set(errors.map(mapValidationError))]
+          : ["unknownError"],
+      },
+    }),
+  );
+
+  return {
+    accepted,
+    rejected,
+  };
+};
