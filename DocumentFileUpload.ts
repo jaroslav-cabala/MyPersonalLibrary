@@ -545,3 +545,66 @@ const DisplayFileItem = ({
     </FileUploadItem>
   );
 };
+
+                    const sizesKnown = serverFiles.every(
+  (file) => file.size !== undefined,
+);
+
+const totalSize = sizesKnown
+  ? serverFiles.reduce(
+      (total, file) => total + (file.size ?? 0),
+      0,
+    ) +
+    localFiles.reduce(
+      (total, entry) => total + entry.file.size,
+      0,
+    ) +
+    rejectedFiles.reduce(
+      (total, entry) => total + entry.file.size,
+      0,
+    )
+  : undefined;
+
+                    const summary = [
+  t("postDeclarationUpload.filesUploaded", {
+    count: serverFiles.length,
+  }),
+
+  selectedCount > 0
+    ? t("postDeclarationUpload.filesSelected", {
+        count: selectedCount,
+      })
+    : null,
+
+  totalSize !== undefined
+    ? formatBytes(totalSize)
+    : null,
+]
+  .filter(Boolean)
+  .join(" · ");
+
+
+
+                    {(["accepted", "rejected"] as const).map((type) => {
+  const entries = displayFiles[type];
+
+  if (entries.length === 0) {
+    return null;
+  }
+
+  return (
+    <FileUploadItemGroup
+      key={type}
+      type={type}
+      className="gap-4 p-0"
+    >
+      {entries.map((entry) => (
+        <DisplayFileItem
+          key={entry.key}
+          entry={entry}
+          disabled={disabled}
+        />
+      ))}
+    </FileUploadItemGroup>
+  );
+})}
