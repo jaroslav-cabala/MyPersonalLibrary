@@ -137,3 +137,298 @@ export const DocumentFileUpload = ({
     </FileUploadRoot>
   );
 };
+
+const getDisplayFiles = (
+  localFiles: LocalFile[],
+  rejectedFiles: RejectedFile[],
+  onRetry: (entry: LocalFile) => void,
+): DisplayFile[] => {
+  const accepted: DisplayFile[] = localFiles.map(
+    (entry): DisplayFile => {
+      const { id, file, status } = entry;
+
+      const base = {
+        key: `accepted-${id}`,
+        file,
+        type: "accepted" as const,
+      };
+
+      if (status.isError) {
+        return {
+          ...base,
+          isUploading: false,
+          isError: true,
+          errors: [status.error],
+          onRetry:
+            status.error === "unknownError"
+              ? () => onRetry(entry)
+              : undefined,
+        };
+      }
+
+      return {
+        ...base,
+        isUploading: true,
+        isError: false,
+      };
+    },
+  );
+
+  const rejected: DisplayFile[] = rejectedFiles.map(
+    ({ file, errors }, index): DisplayFile => ({
+      key: `rejected-${file.name}-${file.size}-${file.lastModified}-${index}`,
+      file,
+      type: "rejected",
+      isUploading: false,
+      isError: true,
+      errors: [...new Set(errors.map(mapValidationError))],
+    }),
+  );
+
+  return [...accepted, ...rejected];
+};
+
+const Content = ({
+  title,
+  disabled,
+  serverFiles,
+  localFiles,
+  rejectedFiles,
+  error,
+  onRetry,
+  onDeleteServerFile,
+}: ContentProps) => {
+  const { t } = useTranslation();
+
+  const displayFiles = getDisplayFiles(
+    localFiles,
+    rejectedFiles,
+    onRetry,
+  );
+
+  const totalCount =
+    serverFiles.length + displayFiles.length;
+
+  if (totalCount === 0) {
+    return (
+      <FileUploadTrigger asChild>
+        <Button
+          variant="unstyled"
+          disabled={disabled}
+          className="w-full p-4 h-auto rounded-2xl hover:bg-[#e7f8f1] focus:border-[#00D750]"
+        >
+          <FileUploadTriggerContent title={title} />
+        </Button>
+      </FileUploadTrigger>
+    );
+  }
+
+  // Only show a total size when every server file
+  // has a known size.
+  const sizesKnown = serverFiles.every(
+    (file) => file.size !== undefined,
+  );
+
+  const totalSize = sizesKnown
+    ? serverFiles.reduce(
+        (total, file) => total + (file.size ?? 0),
+        0,
+      ) +
+      displayFiles.reduce(
+        (total, entry) => total + entry.file.size,
+        0,
+      )
+    : undefined;
+
+  const summary = [
+    t("postDeclarationUpload.filesUploaded", {
+      count: serverFiles.length,
+    }),
+
+    displayFiles.length > 0
+      ? t("postDeclarationUpload.filesSelected", {
+          count: displayFiles.length,
+        })
+      : null,
+
+    totalSize !== undefined
+      ? formatBytes(totalSize)
+      : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  return (
+    <Flex
+      direction="column"
+      gap="4"
+      className="w-full p-4"
+    >
+      <UploadedFilesDetailTitle
+        title={title}
+        summary={summary}
+      />
+
+      <FileUploadItemGroup className="px-6 gap-4">
+        <Box className="h-px bg-[#E6E6E6]" />
+
+        {/* Successfully uploaded files */}
+
+        {serverFiles.map((file) => (
+          <Flex
+            key={file.fileId}
+            gap="4"
+            className="w-full items-center"
+          >
+            <Flex className="h-6 w-6 shrink-0 justify-center items-center">
+              <Image src="/document.svg" />
+            </Flex>
+
+            <Flex
+              direction="column"
+              gap="1"
+              className="min-w-0 flex-1"
+            >
+              <span className="wrap-break-word font-medium">
+                {file.label}
+              </span>
+
+              {file.size !== undefined && (
+                <span className="font-semibold text-xs text-[#666666]">
+                  {formatBytes(file.size)}
+                </span>
+              )}
+            </Flex>
+
+            <Button
+              variant="unstyled"
+              disabled={disabled}
+              className="shrink-0 p-0 border-none ml-auto min-w-auto"
+              aria-label={`Delete ${file.label}`}
+              onClick={() =>
+                void onDeleteServerFile(file)
+              }
+            >
+              <Image src="/cancel.svg" />
+            </Button>
+          </Flex>
+        ))}
+
+        {/* Uploading files and ALL failed files */}
+
+        {displayFiles.map((entry) => (
+          <FileUploadItem
+            key={entry.key}
+            file={entry.file}
+            type={entry.type}
+            className="gap-4 text-[16px] items-center border-none p-0"
+          >
+            <Flex className="h-6 w-6 shrink-0 justify-center items-center">
+              <Image
+                src={
+                  entry.isError
+                    ? "/document-error.svg"
+                    : "/document.svg"
+                }
+              />
+            </Flex>
+
+            <Flex
+              direction="column"
+              gap="1"
+              className="min-w-0 flex-1"
+            >
+              <span className="wrap-break-word font-medium">
+                {entry.file.name}
+              </span>
+
+              {/* File size and uploading status */}
+
+              {entry.isUploading && (
+                <Flex className="text-xs text-[#666666]">
+                  <span className="font-semibold text-xs">
+                    {formatBytes(entry.file.size)}
+                  </span>
+
+                  <span className="font-semibold text-xs">
+                    Uploading...
+                  </span>
+                </Flex>
+              )}
+
+              {/* Client-side AND server-side errors */}
+
+              {entry.isError && (
+                <Flex direction="column" gap="1">
+                  {entry.errors.map((errorCode) => (
+                    <span
+                      key={errorCode}
+                      role="alert"
+                      className="font-semibold text-xs text-[#C91812]"
+                    >
+                      {t(
+                        `fileUpload.errors.${errorCode}`,
+                      )}
+                    </span>
+                  ))}
+                </Flex>
+              )}
+            </Flex>
+
+            {/* Retry, when available */}
+
+            {entry.isError && entry.onRetry && (
+              <Button
+                type="button"
+                variant="unstyled"
+                disabled={disabled}
+                onClick={entry.onRetry}
+                aria-label={`Retry ${entry.file.name}`}
+                className="shrink-0 p-0 border-none ml-auto min-w-auto"
+              >
+                <Image src="/reload.svg" />
+              </Button>
+            )}
+
+            {/* Delete button for every file */}
+
+            <FileUploadItemDeleteTrigger
+              disabled={disabled}
+              aria-label={`Remove ${entry.file.name}`}
+              className="shrink-0 p-0 border-none ml-auto min-w-auto w-auto self-center"
+            >
+              <Image
+                src={
+                  entry.isError
+                    ? "/cancel-error.svg"
+                    : "/cancel.svg"
+                }
+              />
+            </FileUploadItemDeleteTrigger>
+          </FileUploadItem>
+        ))}
+
+        {/* Upload another file */}
+
+        <FileUploadTrigger asChild>
+          <Button
+            variant="unstyled"
+            disabled={disabled}
+            className="w-full border-none p-0 h-auto"
+          >
+            <FileUploadTriggerContent />
+          </Button>
+        </FileUploadTrigger>
+      </FileUploadItemGroup>
+
+      {error && (
+        <span
+          role="alert"
+          className="text-sm text-red-600"
+        >
+          {error}
+        </span>
+      )}
+    </Flex>
+  );
+};
