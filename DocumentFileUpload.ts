@@ -608,3 +608,31 @@ const totalSize = sizesKnown
     </FileUploadItemGroup>
   );
 })}
+
+                    const deleteServerFile = async (
+  file: ServerFile,
+): Promise<void> => {
+  if (deletingFilesRef.current.has(file.fileId)) return;
+
+  deletingFilesRef.current.add(file.fileId);
+
+  // Optimistically hide the file.
+  setDeletingFileIds((previous) =>
+    new Set(previous).add(file.fileId),
+  );
+
+  try {
+    await onDelete(file.fileId);
+  } catch {
+    setError(`Could not delete ${file.label}`);
+  } finally {
+    deletingFilesRef.current.delete(file.fileId);
+
+    setDeletingFileIds((previous) => {
+      const next = new Set(previous);
+      next.delete(file.fileId);
+
+      return next;
+    });
+  }
+};
